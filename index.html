@@ -66,6 +66,7 @@
       font-size: 0.9rem;
       color: var(--muted);
       margin-top: 4px;
+      flex-wrap: wrap;
     }
 
     .sync-badge {
@@ -83,6 +84,32 @@
     .sync-badge.offline {
       background: #fee2e2;
       color: #991b1b;
+    }
+
+    .storage-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      padding: 2px 9px;
+      border-radius: 999px;
+      background: #eff6ff;
+      color: #1e40af;
+      border: 1px solid #bfdbfe;
+      cursor: pointer;
+    }
+
+    .storage-badge.warn {
+      background: #fef3c7;
+      color: #92400e;
+      border-color: #fde68a;
+    }
+
+    .storage-badge.critical {
+      background: #fee2e2;
+      color: #991b1b;
+      border-color: #fecaca;
     }
 
     .header-actions {
@@ -388,6 +415,9 @@
       <div class="clock-bar">
         <span id="liveClock">Loading time...</span>
         <span id="syncStatus" class="sync-badge">● Live Sync</span>
+        <span id="dbSpaceBadge" class="storage-badge" title="Click to refresh Supabase remaining space" onclick="fetchSupabaseSpaceUsage()">
+          DB Left: Checking...
+        </span>
       </div>
     </div>
     <div class="header-actions">
@@ -638,6 +668,10 @@
     const SUPABASE_URL = "https://yysxacusfqfnvwkcfcuw.supabase.co";
     const SUPABASE_ANON_KEY = "sb_publishable_s_YKopDT2_b8S3nIEKxvsQ_Ts_vPQVh";
 
+    // Supabase Free Tier database limit is 500 MB per project
+    const SUPABASE_FREE_DB_LIMIT_MB = 500;
+    const SUPABASE_FREE_DB_LIMIT_BYTES = SUPABASE_FREE_DB_LIMIT_MB * 1024 * 1024;
+
     const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
     // State
@@ -682,10 +716,49 @@
       await Promise.all([
         fetchAdminPassword(),
         fetchEmployees(),
-        fetchTodayLogs()
+        fetchTodayLogs(),
+        fetchSupabaseSpaceUsage()
       ]);
 
       setupRealtimeSync();
+      setInterval(fetchSupabaseSpaceUsage, 120000);
+    }
+
+    // =========================================================
+    // SUPABASE STORAGE / SPACE LEFT MONITOR (500 MB FREE TIER)
+    // =========================================================
+    function formatSpaceMB(bytes) {
+      const mb = bytes / (1024 * 1024);
+      if (mb < 1) return `${(bytes / 1024).toFixed(1)} KB`;
+      return `${mb.toFixed(1)} MB`;
+    }
+
+    async function fetchSupabaseSpaceUsage() {
+      const badge = document.getElementById("dbSpaceBadge");
+      if (!badge) return;
+
+      const { data, error } = await db.rpc("get_db_size_bytes");
+
+      if (error || data === null || data === undefined) {
+        badge.className = "storage-badge";
+        badge.textContent = "DB Left: SQL RPC needed";
+        badge.title = "Create get_db_size_bytes() in Supabase SQL Editor to see exact MB left";
+        return;
+      }
+
+      const usedBytes = Math.max(0, Number(data) || 0);
+      const leftBytes = Math.max(0, SUPABASE_FREE_DB_LIMIT_BYTES - usedBytes);
+      const usedPercent = (usedBytes / SUPABASE_FREE_DB_LIMIT_BYTES) * 100;
+
+      badge.classList.remove("warn", "critical");
+      if (usedPercent >= 90 || leftBytes <= 50 * 1024 * 1024) {
+        badge.classList.add("critical");
+      } else if (usedPercent >= 75 || leftBytes <= 125 * 1024 * 1024) {
+        badge.classList.add("warn");
+      }
+
+      badge.textContent = `DB Left: ${formatSpaceMB(leftBytes)} / ${SUPABASE_FREE_DB_LIMIT_MB} MB`;
+      badge.title = `Remaining: ${formatSpaceMB(leftBytes)} • Used: ${formatSpaceMB(usedBytes)} (${usedPercent.toFixed(1)}%) • Click to refresh`;
     }
 
     // =========================================================
@@ -743,9 +816,11 @@
       db.channel("attendance-sync")
         .on("postgres_changes", { event: "*", schema: "public", table: "employees" }, () => {
           fetchEmployees();
+          fetchSupabaseSpaceUsage();
         })
         .on("postgres_changes", { event: "*", schema: "public", table: "attendance_logs" }, () => {
           fetchTodayLogs();
+          fetchSupabaseSpaceUsage();
           if (document.getElementById("mendHistoryModal").classList.contains("open")) {
             searchHistoryLogs();
           }
@@ -906,6 +981,7 @@
       document.getElementById("natureOfWorkInput").value = "";
       showToast(`${emp.name} timed in at ${jobName}`);
       fetchTodayLogs();
+      fetchSupabaseSpaceUsage();
     }
 
     async function handleTimeOut(logId) {
@@ -923,6 +999,7 @@
 
       showToast("Time Out recorded!");
       fetchTodayLogs();
+      fetchSupabaseSpaceUsage();
     }
 
     // =========================================================
@@ -1045,6 +1122,7 @@
       closeModal("mendModal");
       showToast("Attendance record mended!");
       fetchTodayLogs();
+      fetchSupabaseSpaceUsage();
       if (document.getElementById("mendHistoryModal").classList.contains("open")) {
         searchHistoryLogs();
       }
@@ -1067,6 +1145,7 @@
       closeModal("mendModal");
       showToast("Attendance record deleted.");
       fetchTodayLogs();
+      fetchSupabaseSpaceUsage();
       if (document.getElementById("mendHistoryModal").classList.contains("open")) {
         searchHistoryLogs();
       }
@@ -1179,6 +1258,7 @@
 
       resetEmployeeForm();
       fetchEmployees();
+      fetchSupabaseSpaceUsage();
     }
 
     function editEmployee(id) {
@@ -1205,6 +1285,7 @@
       if (error) return showToast("Error removing employee.");
       showToast(`${name} removed.`);
       fetchEmployees();
+      fetchSupabaseSpaceUsage();
     }
 
     async function changeAdminPassword(e) {
@@ -1390,7 +1471,7 @@
       const attMerges = [];
       const summaryRowsData = [];
 
-      const totalCols = 6; // Date | Time In | Time Out | Duration | Job Name | Nature of Work
+      const totalCols = 6;
 
       orderedEmployees.forEach((emp, empIdx) => {
         const blockStartRow = attRows.length;
@@ -1481,7 +1562,6 @@
           });
         }
 
-        // Per-employee TOTAL row
         const totalRowIdx = attRows.length;
         attRows.push([
           { v: "TOTAL", t: "s", s: styleTotalLabel },
@@ -1512,12 +1592,12 @@
       const wsAttendance = XLSX.utils.aoa_to_sheet(attRows);
       wsAttendance["!merges"] = attMerges;
       wsAttendance["!cols"] = [
-        { wch: 13 }, // Date
-        { wch: 11 }, // Time In
-        { wch: 11 }, // Time Out
-        { wch: 15 }, // Duration
-        { wch: 28 }, // Job Name / Location
-        { wch: 30 }  // Nature of Work
+        { wch: 13 },
+        { wch: 11 },
+        { wch: 11 },
+        { wch: 15 },
+        { wch: 28 },
+        { wch: 30 }
       ];
 
       const styleSumHeader = {
