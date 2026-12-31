@@ -66,7 +66,6 @@
       font-size: 0.9rem;
       color: var(--muted);
       margin-top: 4px;
-      flex-wrap: wrap;
     }
 
     .sync-badge {
@@ -84,32 +83,6 @@
     .sync-badge.offline {
       background: #fee2e2;
       color: #991b1b;
-    }
-
-    .storage-badge {
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-      font-size: 0.78rem;
-      font-weight: 600;
-      padding: 2px 9px;
-      border-radius: 999px;
-      background: #eff6ff;
-      color: #1e40af;
-      border: 1px solid #bfdbfe;
-      cursor: pointer;
-    }
-
-    .storage-badge.warn {
-      background: #fef3c7;
-      color: #92400e;
-      border-color: #fde68a;
-    }
-
-    .storage-badge.critical {
-      background: #fee2e2;
-      color: #991b1b;
-      border-color: #fecaca;
     }
 
     .header-actions {
@@ -411,13 +384,10 @@
   <!-- HEADER -->
   <header>
     <div class="brand">
-      <h1>NTR Services</h1>
+      <h1>NTR Sales</h1>
       <div class="clock-bar">
         <span id="liveClock">Loading time...</span>
         <span id="syncStatus" class="sync-badge">● Live Sync</span>
-        <span id="dbSpaceBadge" class="storage-badge" title="Click to refresh Supabase remaining space" onclick="fetchSupabaseSpaceUsage()">
-          DB Left: Checking...
-        </span>
       </div>
     </div>
     <div class="header-actions">
@@ -443,10 +413,6 @@
         <div class="form-group">
           <label for="jobNameInput">Job Name / Location</label>
           <input type="text" id="jobNameInput" placeholder="e.g., Site A - Warehouse" required />
-        </div>
-        <div class="form-group">
-          <label for="natureOfWorkInput">Nature of Work</label>
-          <input type="text" id="natureOfWorkInput" placeholder="e.g., Wiring & Panel Install" required />
         </div>
       </div>
       <button type="submit" class="btn-success time-in-btn" id="timeInSubmitBtn">
@@ -659,6 +625,28 @@
     </div>
   </div>
 
+  <!-- MODAL 6: TIME OUT (NATURE OF WORK) -->
+  <div class="modal-backdrop" id="timeOutModal">
+    <div class="modal" style="max-width: 420px;">
+      <div class="modal-header">
+        <h3>Time Out Shift</h3>
+        <button class="close-btn" onclick="closeModal('timeOutModal')">&times;</button>
+      </div>
+      <form onsubmit="submitTimeOut(event)">
+        <input type="hidden" id="timeOutLogId" />
+        <p id="timeOutSummary" style="font-size: 0.9rem; color: var(--muted); margin-bottom: 12px;"></p>
+        <div class="form-group" style="margin-bottom: 16px;">
+          <label for="timeOutNatureInput">Nature of Work Completed</label>
+          <input type="text" id="timeOutNatureInput" placeholder="e.g., Wiring & Panel Install" required />
+        </div>
+        <div style="display: flex; justify-content: flex-end; gap: 8px;">
+          <button type="button" class="btn-outline" onclick="closeModal('timeOutModal')">Cancel</button>
+          <button type="submit" class="btn-danger" id="confirmTimeOutBtn">Confirm Time Out</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <div id="toast" class="toast"></div>
 
   <script>
@@ -667,10 +655,6 @@
     // =========================================================
     const SUPABASE_URL = "https://yysxacusfqfnvwkcfcuw.supabase.co";
     const SUPABASE_ANON_KEY = "sb_publishable_s_YKopDT2_b8S3nIEKxvsQ_Ts_vPQVh";
-
-    // Supabase Free Tier database limit is 500 MB per project
-    const SUPABASE_FREE_DB_LIMIT_MB = 500;
-    const SUPABASE_FREE_DB_LIMIT_BYTES = SUPABASE_FREE_DB_LIMIT_MB * 1024 * 1024;
 
     const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
@@ -716,49 +700,10 @@
       await Promise.all([
         fetchAdminPassword(),
         fetchEmployees(),
-        fetchTodayLogs(),
-        fetchSupabaseSpaceUsage()
+        fetchTodayLogs()
       ]);
 
       setupRealtimeSync();
-      setInterval(fetchSupabaseSpaceUsage, 120000);
-    }
-
-    // =========================================================
-    // SUPABASE STORAGE / SPACE LEFT MONITOR (500 MB FREE TIER)
-    // =========================================================
-    function formatSpaceMB(bytes) {
-      const mb = bytes / (1024 * 1024);
-      if (mb < 1) return `${(bytes / 1024).toFixed(1)} KB`;
-      return `${mb.toFixed(1)} MB`;
-    }
-
-    async function fetchSupabaseSpaceUsage() {
-      const badge = document.getElementById("dbSpaceBadge");
-      if (!badge) return;
-
-      const { data, error } = await db.rpc("get_db_size_bytes");
-
-      if (error || data === null || data === undefined) {
-        badge.className = "storage-badge";
-        badge.textContent = "DB Left: SQL RPC needed";
-        badge.title = "Create get_db_size_bytes() in Supabase SQL Editor to see exact MB left";
-        return;
-      }
-
-      const usedBytes = Math.max(0, Number(data) || 0);
-      const leftBytes = Math.max(0, SUPABASE_FREE_DB_LIMIT_BYTES - usedBytes);
-      const usedPercent = (usedBytes / SUPABASE_FREE_DB_LIMIT_BYTES) * 100;
-
-      badge.classList.remove("warn", "critical");
-      if (usedPercent >= 90 || leftBytes <= 50 * 1024 * 1024) {
-        badge.classList.add("critical");
-      } else if (usedPercent >= 75 || leftBytes <= 125 * 1024 * 1024) {
-        badge.classList.add("warn");
-      }
-
-      badge.textContent = `DB Left: ${formatSpaceMB(leftBytes)} / ${SUPABASE_FREE_DB_LIMIT_MB} MB`;
-      badge.title = `Remaining: ${formatSpaceMB(leftBytes)} • Used: ${formatSpaceMB(usedBytes)} (${usedPercent.toFixed(1)}%) • Click to refresh`;
     }
 
     // =========================================================
@@ -806,6 +751,7 @@
         return;
       }
       todayLogs = data || [];
+      renderEmployeeDropdowns();
       renderActiveShifts();
       renderTodayLogs();
     }
@@ -816,11 +762,9 @@
       db.channel("attendance-sync")
         .on("postgres_changes", { event: "*", schema: "public", table: "employees" }, () => {
           fetchEmployees();
-          fetchSupabaseSpaceUsage();
         })
         .on("postgres_changes", { event: "*", schema: "public", table: "attendance_logs" }, () => {
           fetchTodayLogs();
-          fetchSupabaseSpaceUsage();
           if (document.getElementById("mendHistoryModal").classList.contains("open")) {
             searchHistoryLogs();
           }
@@ -842,6 +786,14 @@
     // =========================================================
     // RENDERING UI
     // =========================================================
+    function isEmployeeCurrentlyTimedIn(empId, empName = "") {
+      return todayLogs.some(
+        (log) =>
+          !log.time_out &&
+          (log.employee_id === empId || (empName && log.employee_name === empName))
+      );
+    }
+
     function renderEmployeeDropdowns() {
       const mainSelect = document.getElementById("employeeSelect");
       const exportSelect = document.getElementById("exportEmpFilter");
@@ -853,13 +805,20 @@
       mendSelect.innerHTML = "";
 
       employees.forEach((emp) => {
-        const label = emp.role ? `${emp.name} (${emp.role})` : emp.name;
-        mainSelect.innerHTML += `<option value="${emp.id}">${escapeHtml(label)}</option>`;
+        const activeNow = isEmployeeCurrentlyTimedIn(emp.id, emp.name);
+        const baseLabel = emp.role ? `${emp.name} (${emp.role})` : emp.name;
+        const mainLabel = activeNow ? `${baseLabel} — Already Timed In` : baseLabel;
+
+        mainSelect.innerHTML += `<option value="${emp.id}" ${activeNow ? "disabled" : ""}>${escapeHtml(mainLabel)}</option>`;
         exportSelect.innerHTML += `<option value="${emp.id}">${escapeHtml(emp.name)}</option>`;
         mendSelect.innerHTML += `<option value="${emp.id}">${escapeHtml(emp.name)}</option>`;
       });
 
-      if (currentMainVal) mainSelect.value = currentMainVal;
+      if (currentMainVal && !isEmployeeCurrentlyTimedIn(currentMainVal)) {
+        mainSelect.value = currentMainVal;
+      } else {
+        mainSelect.value = "";
+      }
     }
 
     function renderActiveShifts() {
@@ -884,7 +843,6 @@
                 <h4>${escapeHtml(log.employee_name)}</h4>
                 <div class="active-meta">
                   <strong>Location/Job:</strong> ${escapeHtml(log.job_name)}<br/>
-                  <strong>Work:</strong> ${escapeHtml(log.nature_of_work)}<br/>
                   <strong>In:</strong> ${dateStr} at ${timeStr}
                 </div>
               </div>
@@ -947,14 +905,41 @@
       e.preventDefault();
       const empId = document.getElementById("employeeSelect").value;
       const jobName = document.getElementById("jobNameInput").value.trim();
-      const natureOfWork = document.getElementById("natureOfWorkInput").value.trim();
 
       const emp = employees.find((item) => item.id === empId);
       if (!emp) return showToast("Please select a valid employee.");
 
+      if (isEmployeeCurrentlyTimedIn(emp.id, emp.name)) {
+        renderEmployeeDropdowns();
+        return showToast(`${emp.name} is already timed in.`);
+      }
+
       const btn = document.getElementById("timeInSubmitBtn");
       btn.disabled = true;
-      btn.textContent = "Recording...";
+      btn.textContent = "Checking & Recording...";
+
+      // Server-side guard against duplicate open shifts across devices
+      const { data: openShifts, error: openErr } = await db
+        .from("attendance_logs")
+        .select("id")
+        .eq("employee_id", emp.id)
+        .is("time_out", null)
+        .limit(1);
+
+      if (openErr) {
+        console.error(openErr);
+        btn.disabled = false;
+        btn.textContent = "TIME IN NOW";
+        return showToast("Could not verify active shift status.");
+      }
+
+      if (openShifts && openShifts.length > 0) {
+        btn.disabled = false;
+        btn.textContent = "TIME IN NOW";
+        await fetchTodayLogs();
+        renderEmployeeDropdowns();
+        return showToast(`${emp.name} is already timed in.`);
+      }
 
       const nowISO = new Date().toISOString();
 
@@ -963,7 +948,7 @@
           employee_id: emp.id,
           employee_name: emp.name,
           job_name: jobName,
-          nature_of_work: natureOfWork,
+          nature_of_work: "-",
           time_in: nowISO
         }
       ]);
@@ -978,18 +963,42 @@
       }
 
       document.getElementById("jobNameInput").value = "";
-      document.getElementById("natureOfWorkInput").value = "";
+      document.getElementById("employeeSelect").value = "";
       showToast(`${emp.name} timed in at ${jobName}`);
-      fetchTodayLogs();
-      fetchSupabaseSpaceUsage();
+      await fetchTodayLogs();
+      renderEmployeeDropdowns();
     }
 
-    async function handleTimeOut(logId) {
+    function handleTimeOut(logId) {
+      const log = todayLogs.find((item) => item.id === logId);
+      document.getElementById("timeOutLogId").value = logId;
+      document.getElementById("timeOutSummary").textContent = log
+        ? `${log.employee_name} — ${log.job_name}`
+        : "Enter the work completed before timing out.";
+      document.getElementById("timeOutNatureInput").value =
+        log && log.nature_of_work && log.nature_of_work !== "-" ? log.nature_of_work : "";
+      document.getElementById("timeOutModal").classList.add("open");
+      setTimeout(() => document.getElementById("timeOutNatureInput").focus(), 100);
+    }
+
+    async function submitTimeOut(e) {
+      e.preventDefault();
+      const logId = document.getElementById("timeOutLogId").value;
+      const natureOfWork = document.getElementById("timeOutNatureInput").value.trim();
+      if (!natureOfWork) return showToast("Please enter the nature of work.");
+
+      const btn = document.getElementById("confirmTimeOutBtn");
+      btn.disabled = true;
+      btn.textContent = "Saving...";
+
       const nowISO = new Date().toISOString();
       const { error } = await db
         .from("attendance_logs")
-        .update({ time_out: nowISO })
+        .update({ time_out: nowISO, nature_of_work: natureOfWork })
         .eq("id", logId);
+
+      btn.disabled = false;
+      btn.textContent = "Confirm Time Out";
 
       if (error) {
         console.error(error);
@@ -997,9 +1006,10 @@
         return;
       }
 
+      closeModal("timeOutModal");
       showToast("Time Out recorded!");
-      fetchTodayLogs();
-      fetchSupabaseSpaceUsage();
+      await fetchTodayLogs();
+      renderEmployeeDropdowns();
     }
 
     // =========================================================
@@ -1122,7 +1132,6 @@
       closeModal("mendModal");
       showToast("Attendance record mended!");
       fetchTodayLogs();
-      fetchSupabaseSpaceUsage();
       if (document.getElementById("mendHistoryModal").classList.contains("open")) {
         searchHistoryLogs();
       }
@@ -1145,7 +1154,6 @@
       closeModal("mendModal");
       showToast("Attendance record deleted.");
       fetchTodayLogs();
-      fetchSupabaseSpaceUsage();
       if (document.getElementById("mendHistoryModal").classList.contains("open")) {
         searchHistoryLogs();
       }
@@ -1258,7 +1266,6 @@
 
       resetEmployeeForm();
       fetchEmployees();
-      fetchSupabaseSpaceUsage();
     }
 
     function editEmployee(id) {
@@ -1285,7 +1292,6 @@
       if (error) return showToast("Error removing employee.");
       showToast(`${name} removed.`);
       fetchEmployees();
-      fetchSupabaseSpaceUsage();
     }
 
     async function changeAdminPassword(e) {
@@ -1305,7 +1311,7 @@
     }
 
     // =========================================================
-    // EXCEL EXPORT (LOGS ONLY — NO AM/PM SPLIT, NO LATE/OT/REMARKS)
+    // EXCEL EXPORT (TIMEINSHOP FORMAT — NO LATE, OT, OR REMARKS)
     // =========================================================
     function openExportModal() {
       document.getElementById("exportModal").classList.add("open");
@@ -1321,13 +1327,6 @@
       const hours = Math.floor(totalMinutes / 60);
       const mins = totalMinutes % 60;
       return `${hours} hrs ${mins} mins`;
-    }
-
-    function formatMinutesHM(totalMinutes) {
-      if (!totalMinutes || totalMinutes <= 0) return "0 hrs 0 mins";
-      const h = Math.floor(totalMinutes / 60);
-      const m = totalMinutes % 60;
-      return `${h} hrs ${m} mins`;
     }
 
     function getLocalDateKey(dateObj) {
@@ -1351,11 +1350,107 @@
       return keys;
     }
 
+    function minutesFromMidnight(dateObj) {
+      return dateObj.getHours() * 60 + dateObj.getMinutes();
+    }
+
     function formatTime24(dateObj) {
-      if (!dateObj) return "";
+      if (!dateObj) return null;
       const hh = String(dateObj.getHours()).padStart(2, "0");
       const mm = String(dateObj.getMinutes()).padStart(2, "0");
       return `${hh}:${mm}`;
+    }
+
+    function extractDailyShifts(logsForDay) {
+      if (!logsForDay || logsForDay.length === 0) {
+        return {
+          mi: null, mo: null, ai: null, ao: null,
+          dayCredit: 0
+        };
+      }
+
+      const MIDDAY_SPLIT_MINS = 12 * 60 + 30; // 12:30 separates morning vs afternoon
+      const AM_IN_STD = 7 * 60 + 30;          // 07:30
+      const AM_OUT_STD = 12 * 60 + 0;         // 12:00
+      const PM_IN_STD = 13 * 60 + 0;          // 13:00
+      const PM_OUT_STD = 17 * 60 + 0;         // 17:00
+      const pmOutNearToleranceMins = 10;      // 16:50 - 16:59 treated as 17:00
+
+      const sorted = [...logsForDay].sort((a, b) => new Date(a.time_in) - new Date(b.time_in));
+      const morningLogs = sorted.filter(
+        (l) => minutesFromMidnight(new Date(l.time_in)) < MIDDAY_SPLIT_MINS
+      );
+      const afternoonLogs = sorted.filter(
+        (l) => minutesFromMidnight(new Date(l.time_in)) >= MIDDAY_SPLIT_MINS
+      );
+
+      let mi = null, mo = null, ai = null, ao = null;
+      let effMiMins = null, effMoMins = null, effAiMins = null, effAoMins = null;
+      let hasMissingPunch = false;
+
+      // --- MORNING SHIFT ---
+      if (morningLogs.length > 0) {
+        const firstM = morningLogs[0];
+        const lastM = morningLogs[morningLogs.length - 1];
+        const miDate = new Date(firstM.time_in);
+        const miMins = minutesFromMidnight(miDate);
+        mi = formatTime24(miDate);
+        effMiMins = miMins > AM_IN_STD ? miMins : AM_IN_STD;
+
+        if (lastM.time_out) {
+          const moDate = new Date(lastM.time_out);
+          const moMins = minutesFromMidnight(moDate);
+          mo = formatTime24(moDate);
+          effMoMins = moMins < AM_OUT_STD ? moMins : AM_OUT_STD;
+        } else {
+          hasMissingPunch = true;
+        }
+      }
+
+      // --- AFTERNOON SHIFT ---
+      if (afternoonLogs.length > 0) {
+        const firstA = afternoonLogs[0];
+        const lastA = afternoonLogs[afternoonLogs.length - 1];
+        const aiDate = new Date(firstA.time_in);
+        const aiMins = minutesFromMidnight(aiDate);
+        ai = formatTime24(aiDate);
+        effAiMins = aiMins > PM_IN_STD ? aiMins : PM_IN_STD;
+
+        if (lastA.time_out) {
+          const aoDate = new Date(lastA.time_out);
+          const aoMins = minutesFromMidnight(aoDate);
+          ao = formatTime24(aoDate);
+
+          if (aoMins < PM_OUT_STD && aoMins >= PM_OUT_STD - pmOutNearToleranceMins) {
+            ao = "17:00";
+            effAoMins = PM_OUT_STD;
+          } else if (aoMins < PM_OUT_STD) {
+            effAoMins = aoMins;
+          } else {
+            effAoMins = PM_OUT_STD;
+          }
+        } else {
+          hasMissingPunch = true;
+        }
+      }
+
+      if (morningLogs.length === 0 && afternoonLogs.length > 0) {
+        mi = "-";
+        hasMissingPunch = true;
+      } else if (morningLogs.length > 0 && afternoonLogs.length === 0) {
+        ao = "-";
+        hasMissingPunch = true;
+      }
+
+      // Day Credit (Standard shift: 07:30-12:00 = 270m, 13:00-17:00 = 240m -> Total 510m)
+      let dayCredit = 0;
+      if (!hasMissingPunch && effMiMins !== null && effMoMins !== null && effAiMins !== null && effAoMins !== null) {
+        const mWorked = Math.max(0, effMoMins - effMiMins);
+        const aWorked = Math.max(0, effAoMins - effAiMins);
+        dayCredit = Number(((mWorked + aWorked) / 510).toFixed(2));
+      }
+
+      return { mi, mo, ai, ao, dayCredit };
     }
 
     async function exportToExcel(e) {
@@ -1408,7 +1503,7 @@
         empMap.set(emp.name.toUpperCase(), {
           id: emp.id,
           name: emp.name.toUpperCase(),
-          logs: []
+          logsByDate: new Map()
         });
       }
 
@@ -1418,10 +1513,15 @@
           empMap.set(upperName, {
             id: row.employee_id,
             name: upperName,
-            logs: []
+            logsByDate: new Map()
           });
         }
-        empMap.get(upperName).logs.push(row);
+        const dKey = getLocalDateKey(new Date(row.time_in));
+        const empRecord = empMap.get(upperName);
+        if (!empRecord.logsByDate.has(dKey)) {
+          empRecord.logsByDate.set(dKey, []);
+        }
+        empRecord.logsByDate.get(dKey).push(row);
       }
 
       const orderedEmployees = Array.from(empMap.values()).sort((a, b) =>
@@ -1471,7 +1571,7 @@
       const attMerges = [];
       const summaryRowsData = [];
 
-      const totalCols = 6;
+      const totalCols = 5; // Date, Morning In, Morning Out, Afternoon In, Afternoon Out
 
       orderedEmployees.forEach((emp, empIdx) => {
         const blockStartRow = attRows.length;
@@ -1489,91 +1589,57 @@
 
         attRows.push([
           { v: "Date", t: "s", s: styleSubHeader },
-          { v: "Time In", t: "s", s: styleSubHeader },
-          { v: "Time Out", t: "s", s: styleSubHeader },
-          { v: "Duration", t: "s", s: styleSubHeader },
-          { v: "Job Name / Location", t: "s", s: styleSubHeader },
-          { v: "Nature of Work", t: "s", s: styleSubHeader }
+          { v: "Morning In", t: "s", s: styleSubHeader },
+          { v: "Morning Out", t: "s", s: styleSubHeader },
+          { v: "Afternoon In", t: "s", s: styleSubHeader },
+          { v: "Afternoon Out", t: "s", s: styleSubHeader }
         ]);
 
-        const minsByDate = new Map();
-        let totalMinutesSum = 0;
+        const dayCredits = [];
+        let totalDaysSum = 0;
 
-        const sortedLogs = [...emp.logs].sort((a, b) => new Date(a.time_in) - new Date(b.time_in));
+        dateKeys.forEach((dKey, dIdx) => {
+          const daily = extractDailyShifts(emp.logsByDate.get(dKey));
+          const bgHex = dIdx % 2 === 0 ? "FFFFFF" : "F2F5F9";
 
-        if (sortedLogs.length === 0) {
-          const emptyStyle = {
-            font: { name: "Calibri", sz: 10, italic: true, color: { rgb: "64748B" } },
-            fill: { fgColor: { rgb: "FFFFFF" } },
+          const dateCellStyle = {
+            font: { name: "Calibri", sz: 10 },
+            fill: { fgColor: { rgb: bgHex } },
+            alignment: { horizontal: "left", vertical: "center" },
+            border: thinBorder
+          };
+
+          const normalValStyle = {
+            font: { name: "Calibri", sz: 10 },
+            fill: { fgColor: { rgb: bgHex } },
             alignment: { horizontal: "center", vertical: "center" },
             border: thinBorder
           };
-          const emptyRowIdx = attRows.length;
-          attRows.push(
-            Array.from({ length: totalCols }, (_, i) => ({
-              v: i === 0 ? "No logs in selected date range" : "",
-              t: "s",
-              s: emptyStyle
-            }))
-          );
-          attMerges.push({
-            s: { r: emptyRowIdx, c: 0 },
-            e: { r: emptyRowIdx, c: totalCols - 1 }
-          });
-        } else {
-          sortedLogs.forEach((log, idx) => {
-            const inObj = new Date(log.time_in);
-            const outObj = log.time_out ? new Date(log.time_out) : null;
-            const dKey = getLocalDateKey(inObj);
-            const bgHex = idx % 2 === 0 ? "FFFFFF" : "F2F5F9";
 
-            let minsWorked = 0;
-            let durationText = "Active";
-            if (outObj) {
-              minsWorked = Math.max(0, Math.floor((outObj - inObj) / 60000));
-              durationText = formatMinutesHM(minsWorked);
-            }
+          attRows.push([
+            { v: dKey, t: "s", s: dateCellStyle },
+            { v: daily.mi ?? "", t: "s", s: normalValStyle },
+            { v: daily.mo ?? "", t: "s", s: normalValStyle },
+            { v: daily.ai ?? "", t: "s", s: normalValStyle },
+            { v: daily.ao ?? "", t: "s", s: normalValStyle }
+          ]);
 
-            minsByDate.set(dKey, (minsByDate.get(dKey) || 0) + minsWorked);
-            totalMinutesSum += minsWorked;
+          dayCredits.push(daily.dayCredit);
+          totalDaysSum += daily.dayCredit;
+        });
 
-            const textLeftStyle = {
-              font: { name: "Calibri", sz: 10 },
-              fill: { fgColor: { rgb: bgHex } },
-              alignment: { horizontal: "left", vertical: "center" },
-              border: thinBorder
-            };
-
-            const centerStyle = {
-              font: { name: "Calibri", sz: 10 },
-              fill: { fgColor: { rgb: bgHex } },
-              alignment: { horizontal: "center", vertical: "center" },
-              border: thinBorder
-            };
-
-            attRows.push([
-              { v: dKey, t: "s", s: centerStyle },
-              { v: formatTime24(inObj), t: "s", s: centerStyle },
-              { v: outObj ? formatTime24(outObj) : "Active", t: "s", s: centerStyle },
-              { v: durationText, t: "s", s: centerStyle },
-              { v: log.job_name || "", t: "s", s: textLeftStyle },
-              { v: log.nature_of_work || "", t: "s", s: textLeftStyle }
-            ]);
-          });
-        }
-
-        const totalRowIdx = attRows.length;
+        // Per-employee TOTAL row in Attendance sheet
         attRows.push([
-          { v: "TOTAL", t: "s", s: styleTotalLabel },
+          { v: "TOTAL / GRAND TOTAL", t: "s", s: styleTotalLabel },
           { v: "", t: "s", s: styleTotalRow },
           { v: "", t: "s", s: styleTotalRow },
-          { v: formatMinutesHM(totalMinutesSum), t: "s", s: styleTotalRow },
-          { v: `Total Logs: ${sortedLogs.length}`, t: "s", s: styleTotalLabel },
-          { v: `Total Days (8.5h): ${Number((totalMinutesSum / 510).toFixed(2))}`, t: "s", s: styleTotalLabel }
+          { v: "", t: "s", s: styleTotalRow },
+          { v: `Total Days: ${Number(totalDaysSum.toFixed(2))}`, t: "s", s: styleTotalLabel }
         ]);
+        const totalRowIdx = attRows.length - 1;
         attMerges.push({
           s: { r: totalRowIdx, c: 0 },
-          e: { r: totalRowIdx, c: 2 }
+          e: { r: totalRowIdx, c: 3 }
         });
 
         if (empIdx < orderedEmployees.length - 1) {
@@ -1583,21 +1649,19 @@
         summaryRowsData.push({
           no: empIdx + 1,
           name: emp.name,
-          hoursByDate: dateKeys.map((dk) => Number(((minsByDate.get(dk) || 0) / 60).toFixed(2))),
-          totalHM: formatMinutesHM(totalMinutesSum),
-          totalDays: Number((totalMinutesSum / 510).toFixed(2))
+          dayCredits,
+          totalDays: Number(totalDaysSum.toFixed(2))
         });
       });
 
       const wsAttendance = XLSX.utils.aoa_to_sheet(attRows);
       wsAttendance["!merges"] = attMerges;
       wsAttendance["!cols"] = [
-        { wch: 13 },
-        { wch: 11 },
-        { wch: 11 },
-        { wch: 15 },
-        { wch: 28 },
-        { wch: 30 }
+        { wch: 13 }, // Date
+        { wch: 12 }, // Morning In
+        { wch: 13 }, // Morning Out
+        { wch: 13 }, // Afternoon In
+        { wch: 18 }  // Afternoon Out / Total Days
       ];
 
       const styleSumHeader = {
@@ -1611,8 +1675,7 @@
         { v: "No.", t: "s", s: styleSumHeader },
         { v: "Employee Name", t: "s", s: styleSumHeader },
         ...dateKeys.map((dKey) => ({ v: dKey, t: "s", s: styleSumHeader })),
-        { v: "Total Hours & Mins", t: "s", s: styleSumHeader },
-        { v: "Total Days (8.5h)", t: "s", s: styleSumHeader }
+        { v: "Total Days", t: "s", s: styleSumHeader }
       ];
 
       const sumSheetRows = [sumHeaderRow];
@@ -1641,8 +1704,7 @@
         sumSheetRows.push([
           { v: item.no, t: "n", s: cellNumStyle },
           { v: item.name, t: "s", s: cellNameStyle },
-          ...item.hoursByDate.map((val) => ({ v: val, t: "n", s: cellNumStyle })),
-          { v: item.totalHM, t: "s", s: cellTotalStyle },
+          ...item.dayCredits.map((val) => ({ v: val, t: "n", s: cellNumStyle })),
           { v: item.totalDays, t: "n", s: cellTotalStyle }
         ]);
       });
@@ -1652,8 +1714,7 @@
         { wch: 6 },
         { wch: 28 },
         ...dateKeys.map(() => ({ wch: 13 })),
-        { wch: 19 },
-        { wch: 17 }
+        { wch: 12 } // Total Days
       ];
 
       const wb = XLSX.utils.book_new();
